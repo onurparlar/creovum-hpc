@@ -1,0 +1,23 @@
+Bootstrap: docker
+# Pinned vLLM image with CUDA for NVIDIA Hopper (SM90). Bump the tag deliberately.
+From: vllm/vllm-openai:v0.10.1.1
+
+%files
+    harness /opt/creovum/harness
+
+%environment
+    export HF_HUB_OFFLINE=1
+    export TRANSFORMERS_OFFLINE=1
+    export VLLM_NO_USAGE_STATS=1
+    export DO_NOT_TRACK=1
+    export PYTHONUNBUFFERED=1
+
+%runscript
+    exec python3 /opt/creovum/harness/run_eval.py "$@"
+
+%test
+    python3 -c "import torch, vllm; print('torch', torch.__version__, 'vllm', vllm.__version__)"
+
+%labels
+    org.opencontainers.image.title creovum-hpc
+    org.opencontainers.image.description Open-weight coding model evaluation on MareNostrum 5 ACC

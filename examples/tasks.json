@@ -1,0 +1,11 @@
+{
+  "tasks": [
+    {
+      "id": "hello",
+      "workdir": "hello",
+      "agent": ["python3", "agent.py"],
+      "test": ["python3", "test_answer.py"],
+      "timeout_s": 300
+    }
+  ]
+}
