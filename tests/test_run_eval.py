@@ -69,3 +69,66 @@ def test_refuses_to_overwrite_results(tmp_path: Path) -> None:
         run_eval.main(["--manifest", str(manifest), "--out", str(out), "--label", "m"])
 
     assert out.read_text(encoding="utf-8") == "old\n"
+
+
+def _row(tmp_path: Path, task: dict[str, object], *extra: str) -> dict[str, object]:
+    manifest = _manifest(tmp_path, [task])
+    out = tmp_path / "results.jsonl"
+    run_eval.main(["--manifest", str(manifest), "--out", str(out), "--label", "m", *extra])
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+# The agent passes only on its second turn, and only if it was told why the first one failed.
+SECOND_TURN = (
+    "import os, pathlib\n"
+    "turn = int(os.environ['CREOVUM_TURN'])\n"
+    "told = pathlib.Path(os.environ['CREOVUM_FEEDBACK']).read_text()\n"
+    "pathlib.Path('src').mkdir(exist_ok=True)\n"
+    "pathlib.Path('src/answer.txt').write_text('42' if turn == 2 and 'want 42' in told else 'no')\n"
+)
+CHECK = "import pathlib, sys\nok = pathlib.Path('src/answer.txt').read_text() == '42'\nprint('want 42'); sys.exit(0 if ok else 1)"
+
+
+def test_a_failed_turn_is_told_why_and_tried_again(tmp_path: Path) -> None:
+    row = _row(tmp_path, {**_task("01", SECOND_TURN, CHECK), "turns": 3, "write_paths": ["src"]})
+    assert row["passed"] is True and row["turns_used"] == 2
+
+
+def test_the_turns_stop_at_the_limit(tmp_path: Path) -> None:
+    row = _row(tmp_path, {**_task("01", "pass", "raise SystemExit(1)"), "turns": 2})
+    assert row["passed"] is False and row["turns_used"] == 2
+
+
+def test_tests_are_restored_before_they_are_judged(tmp_path: Path) -> None:
+    work = tmp_path / "w01" / "tests"
+    work.mkdir(parents=True)
+    (work / "check.py").write_text("raise SystemExit(1)\n", encoding="utf-8")
+    cheat = "import pathlib; pathlib.Path('tests/check.py').write_text('pass')"
+    row = _row(tmp_path, {**_task("01", cheat, ""), "test": [PY, "tests/check.py"], "protect": ["tests"]})
+    assert row["passed"] is False
+    assert (work / "check.py").read_text(encoding="utf-8") == "raise SystemExit(1)\n"
+
+
+def test_a_change_outside_the_write_paths_fails_the_task(tmp_path: Path) -> None:
+    outside = "import pathlib; pathlib.Path('src').mkdir(); pathlib.Path('src/a').write_text('1'); pathlib.Path('other').write_text('x')"
+    row = _row(tmp_path, {**_task("01", outside, "pass"), "write_paths": ["src"]})
+    assert row["passed"] is False and row["outside"] == ["other"] and row["test_exit"] is None
+
+
+def test_the_product_is_kept_with_its_hash(tmp_path: Path) -> None:
+    import hashlib
+    import tarfile
+
+    write = "import pathlib; pathlib.Path('src').mkdir(); pathlib.Path('src/app.py').write_text('print(1)')"
+    products = tmp_path / "products"
+    row = _row(tmp_path, {**_task("01", write, "pass"), "write_paths": ["src"]}, "--products", str(products))
+    archive = products / "01.tar.gz"
+    assert row["product_sha256"] == hashlib.sha256(archive.read_bytes()).hexdigest()
+    with tarfile.open(archive) as packed:
+        assert "src/app.py" in packed.getnames()
+
+
+def test_the_tokens_of_every_turn_are_added_up(tmp_path: Path) -> None:
+    spend = "import json, os; json.dump({'input': 100, 'output': 7}, open(os.environ['CREOVUM_USAGE'], 'w'))"
+    row = _row(tmp_path, {**_task("01", spend, "raise SystemExit(1)"), "turns": 2})
+    assert row["input_tokens"] == 200 and row["output_tokens"] == 14

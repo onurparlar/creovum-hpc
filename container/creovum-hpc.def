@@ -1,9 +1,22 @@
 Bootstrap: docker
-# Pinned vLLM image with CUDA for NVIDIA Hopper (SM90). Bump the tag deliberately.
+# Pinned vLLM image with CUDA for NVIDIA Hopper (SM90). Bump the tag deliberately, to the version the chosen model's
+# card asks for; %test below fails if the image cannot serve as a benchmark host.
 From: vllm/vllm-openai:v0.10.1.1
 
 %files
     harness /opt/creovum/harness
+    tests /opt/creovum/tests
+    pyproject.toml /opt/creovum/pyproject.toml
+
+%post
+    set -eu
+    # The benchmark tasks are PHP projects judged by PHPUnit 9, as in Creovum's runner (PHP 8.2, PHPUnit 9.6).
+    apt-get update
+    apt-get install -y --no-install-recommends git php-cli php-curl php-intl php-mbstring php-xml php-zip phpunit
+    rm -rf /var/lib/apt/lists/*
+    # The coding agent gets its own environment, so its dependencies never touch vLLM's.
+    python3 -m venv /opt/agent
+    /opt/agent/bin/pip install --no-cache-dir mini-swe-agent==2.4.6 pytest==8.4.2
 
 %environment
     export HF_HUB_OFFLINE=1
@@ -11,12 +24,19 @@ From: vllm/vllm-openai:v0.10.1.1
     export VLLM_NO_USAGE_STATS=1
     export DO_NOT_TRACK=1
     export PYTHONUNBUFFERED=1
+    export LITELLM_LOCAL_MODEL_COST_MAP=True
+    export MSWEA_SILENT_STARTUP=1
 
 %runscript
     exec python3 /opt/creovum/harness/run_eval.py "$@"
 
 %test
+    set -eu
     python3 -c "import torch, vllm; print('torch', torch.__version__, 'vllm', vllm.__version__)"
+    php -r 'echo "php ", PHP_VERSION, "\n"; exit(version_compare(PHP_VERSION, "8.2", "<") ? 1 : 0);'
+    phpunit --version
+    /opt/agent/bin/python -c "import minisweagent; print('mini-swe-agent', minisweagent.__version__)"
+    cd /opt/creovum && HOME=/tmp /opt/agent/bin/python -m pytest -q -p no:cacheprovider tests
 
 %labels
     org.opencontainers.image.title creovum-hpc

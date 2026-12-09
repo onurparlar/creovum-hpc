@@ -37,6 +37,8 @@ for _ in $(seq 1 180); do
 done
 
 export OPENAI_BASE_URL="http://127.0.0.1:$PORT/v1" OPENAI_API_KEY=local MODEL_NAME="$LABEL"
-singularity exec --nv "$SIF" python3 /opt/creovum/harness/run_eval.py \
-    --manifest "$MANIFEST" --out "$OUT" --label "$LABEL"
-sha256sum "$OUT"
+# Each task's working folder is kept as the product, to be pulled back and tested again off the cluster.
+PRODUCTS="${PRODUCTS:-$PWD/products/${LABEL}-${SLURM_JOB_ID}}"
+singularity exec --nv --bind "$(dirname "$MANIFEST")" "$SIF" python3 /opt/creovum/harness/run_eval.py \
+    --manifest "$MANIFEST" --out "$OUT" --label "$LABEL" --products "$PRODUCTS"
+sha256sum "$OUT" "$PRODUCTS"/*.tar.gz

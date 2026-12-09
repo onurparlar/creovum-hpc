@@ -28,10 +28,11 @@ Creovum is a software-delivery platform. A user describes a software task, a cod
 
 | Path | Purpose |
 |---|---|
-| `container/creovum-hpc.def` | Singularity image based on a pinned vLLM image (CUDA, Hopper SM90) |
+| `container/creovum-hpc.def` | Singularity image based on a pinned vLLM image (CUDA, Hopper SM90), with PHP 8.2, PHPUnit 9 and the coding agent in its own environment |
 | `slurm/smoke.sbatch` | 15-minute `acc_debug` check: four GPUs visible, PyTorch matmul on GPU |
 | `slurm/eval.sbatch` | `acc_ehpc` job: serve the model with tensor parallelism 4, run the manifest |
-| `harness/run_eval.py` | Standard-library task runner: agent command, acceptance test, one JSON line per task |
+| `harness/run_eval.py` | Standard-library task runner: agent turns with test feedback, protected acceptance tests, allowed write paths, one JSON line and one product archive per task |
+| `harness/swe_agent.py` | Coding agent for one turn: Mini-SWE-Agent 2.4.6 against the model vLLM serves on `127.0.0.1` |
 | `examples/` | One-task manifest that exercises the served model end to end |
 | `scripts/transfer.sh` | `rsync` through a BSC transfer node, push or pull |
 | `tests/` | Harness tests (`python -m pytest tests`) |
@@ -52,11 +53,17 @@ sbatch -A <project> slurm/smoke.sbatch
 sbatch -A <project> --export=ALL,MODEL_DIR=/gpfs/projects/<group>/models/<model>,MANIFEST=$PWD/examples/tasks.json,LABEL=<model> slurm/eval.sbatch
 ```
 
+A task in the manifest may set `turns` (the agent runs again after a failed test and reads the end of its output from
+`$CREOVUM_FEEDBACK`), `protect` (paths put back to their originals before every test run, such as the acceptance tests)
+and `write_paths` (a change anywhere else fails the task). Each task's working folder is kept as
+`products/<label>-<job>/<id>.tar.gz` with its SHA-256, to be pulled back and tested again off the cluster.
+
 A result row looks like this:
 
 ```json
 {"id": "hello", "label": "<model>", "agent_exit": 0, "agent_seconds": 3.2, "timed_out": false,
- "test_exit": 0, "test_seconds": 0.1, "passed": true, "diff_sha256": null}
+ "test_exit": 0, "test_seconds": 0.1, "passed": true, "turns_used": 1, "outside": [],
+ "input_tokens": 1834, "output_tokens": 96, "diff_sha256": null, "product_sha256": "…"}
 ```
 
 ## Acknowledgement
