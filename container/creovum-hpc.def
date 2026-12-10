@@ -1,16 +1,25 @@
 Bootstrap: docker
-# Pinned vLLM image with CUDA for NVIDIA Hopper (SM90). Bump the tag deliberately, to the version the chosen model's
-# card asks for; %test below fails if the image cannot serve as a benchmark host.
-From: vllm/vllm-openai:v0.10.1.1
+# Pinned vLLM image for NVIDIA Hopper (SM90), by digest. The default is vLLM 0.32.0 built on CUDA 12.9, which
+# runs on any driver from 525 on through CUDA's minor-version compatibility; both models in models/ need 0.30 or
+# newer. Once slurm/smoke.sbatch shows a driver of 580 or newer, the CUDA 13 build of a later vLLM can be used:
+#   apptainer build --build-arg VLLM_IMAGE=vllm/vllm-openai@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56 ...
+# (that digest is v0.35.0). %test below fails if the image cannot serve as a benchmark host.
+From: {{ VLLM_IMAGE }}
+
+%arguments
+    VLLM_IMAGE=vllm/vllm-openai@sha256:bc0445dac61accbf1c3b17fbb524a71eee0b1b32f55ba45952095e3be8991c3f
 
 %files
     harness /opt/creovum/harness
     tests /opt/creovum/tests
+    scripts /opt/creovum/scripts
+    models /opt/creovum/models
     pyproject.toml /opt/creovum/pyproject.toml
 
 %post
     set -eu
-    # The benchmark tasks are PHP projects judged by PHPUnit 9, as in Creovum's runner (PHP 8.2, PHPUnit 9.6).
+    # The benchmark tasks are PHP projects judged by PHPUnit 9, as in Creovum's runner (PHP 8.2, PHPUnit 9.6);
+    # Ubuntu 24.04 under the vLLM image gives PHP 8.3, %test refuses anything older than 8.2.
     apt-get update
     apt-get install -y --no-install-recommends git php-cli php-curl php-intl php-mbstring php-xml php-zip phpunit
     rm -rf /var/lib/apt/lists/*

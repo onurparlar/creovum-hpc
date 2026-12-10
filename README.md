@@ -30,28 +30,49 @@ Creovum is a software-delivery platform. A user describes a software task, a cod
 |---|---|
 | `container/creovum-hpc.def` | Singularity image based on a pinned vLLM image (CUDA, Hopper SM90), with PHP 8.2, PHPUnit 9 and the coding agent in its own environment |
 | `slurm/smoke.sbatch` | 15-minute `acc_debug` check: four GPUs visible, PyTorch matmul on GPU |
-| `slurm/eval.sbatch` | `acc_ehpc` job: serve the model with tensor parallelism 4, run the manifest |
+| `slurm/eval.sbatch` | `acc_ehpc` job: serve the model a profile names, run the manifest |
+| `models/*.env` | Model profiles: Hugging Face id pinned to a commit, served name, vLLM flags |
 | `harness/run_eval.py` | Standard-library task runner: agent turns with test feedback, protected acceptance tests, allowed write paths, one JSON line and one product archive per task |
 | `harness/swe_agent.py` | Coding agent for one turn: Mini-SWE-Agent 2.4.6 against the model vLLM serves on `127.0.0.1` |
 | `examples/` | One-task manifest that exercises the served model end to end |
+| `scripts/fetch_model.py` | Download a profile's model at its commit, every file checked against Hugging Face's SHA-256, written with `SHA256SUMS` |
+| `scripts/bridge.py` | From the SaaS server: copy image, model and tasks in, `sbatch`, `sacct`, pull results and products back with every digest checked |
 | `scripts/transfer.sh` | `rsync` through a BSC transfer node, push or pull |
 | `tests/` | Harness tests (`python -m pytest tests`) |
 
+## Models
+
+| Profile | Model | Size | Licence |
+|---|---|---|---|
+| `qwen3.8-flash-next-fp8` | Qwen3.8-Flash-Next FP8, 176B total, 6B active, TP4 with expert parallelism | 185.6 GB | Qwen Community 1.0: measured here only; serving it as a service needs a separate licence |
+| `qwen3-coder-next-fp8` | Qwen3-Coder-Next FP8, 80B total, 3B active, TP2 | 80.4 GB | Apache 2.0 |
+
+The image pins vLLM 0.32.0 on CUDA 12.9 by digest; the top of `container/creovum-hpc.def` says how to build with 0.35.0 on CUDA 13 once the nodes' driver allows it.
+
 ## Usage
 
-Build the image on a machine with internet and Singularity or Apptainer, then copy it in:
+On the SaaS server, with Apptainer and internet:
 
 ```bash
-singularity build creovum-hpc.sif container/creovum-hpc.def
-BSC_USER=<user> BSC_DEST=/gpfs/projects/<group>/creovum/ scripts/transfer.sh creovum-hpc.sif
+sudo apptainer build creovum-hpc.sif container/creovum-hpc.def      # %test runs the tests inside the image
+python3 scripts/fetch_model.py models/qwen3-coder-next-fp8.env /srv/hpc/models
 ```
 
-On an ACC login node (`alogin1.bsc.es`):
+`scripts/bridge.py` reads `~/.config/creovum-hpc/bsc.env` (`BSC_USER`, `BSC_ACCOUNT`, `BSC_AREA`) and does the rest:
 
 ```bash
-sbatch -A <project> slurm/smoke.sbatch
-sbatch -A <project> --export=ALL,MODEL_DIR=/gpfs/projects/<group>/models/<model>,MANIFEST=$PWD/examples/tasks.json,LABEL=<model> slurm/eval.sbatch
+scripts/bridge.py prepare
+scripts/bridge.py push-image creovum-hpc.sif
+scripts/bridge.py smoke
+scripts/bridge.py push-model /srv/hpc/models/qwen3-coder-next-fp8
+scripts/bridge.py push-tasks <export> bench-1
+scripts/bridge.py submit models/qwen3-coder-next-fp8.env bench-1 [--debug]
+scripts/bridge.py status <job>
+scripts/bridge.py collect <job> <folder>
 ```
+
+`eval.sbatch` refuses a model whose files do not match its `SHA256SUMS`, waits up to forty minutes for vLLM, and writes
+`results/<label>-<job>.jsonl` with its SHA-256.
 
 A task in the manifest may set `turns` (the agent runs again after a failed test and reads the end of its output from
 `$CREOVUM_FEEDBACK`), `protect` (paths put back to their originals before every test run, such as the acceptance tests)

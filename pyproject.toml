@@ -5,9 +5,9 @@ requires-python = ">=3.10"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["harness"]
+pythonpath = ["harness", "scripts"]
 
 [tool.pyright]
-include = ["harness", "tests"]
-extraPaths = ["harness"]
+include = ["harness", "scripts", "tests"]
+extraPaths = ["harness", "scripts"]
 typeCheckingMode = "strict"

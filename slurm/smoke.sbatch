@@ -16,7 +16,9 @@ SIF="${SIF:-$PWD/creovum-hpc.sif}"
 module load singularity
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
 singularity exec --nv "$SIF" python3 - <<'PY'
-import torch
+import torch, vllm
+# A driver older than the image's CUDA needs: the default image (CUDA 12.9) runs from driver 525 on.
+print("torch", torch.__version__, "cuda", torch.version.cuda, "vllm", vllm.__version__)
 n = torch.cuda.device_count()
 print("cuda devices:", n)
 for i in range(n):
