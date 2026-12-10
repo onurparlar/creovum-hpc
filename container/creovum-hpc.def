@@ -35,6 +35,8 @@ From: {{ VLLM_IMAGE }}
     export PYTHONUNBUFFERED=1
     export LITELLM_LOCAL_MODEL_COST_MAP=True
     export MSWEA_SILENT_STARTUP=1
+    # The agent creates its settings folder on import; the home folder may be read-only.
+    export MSWEA_GLOBAL_CONFIG_DIR=${MSWEA_GLOBAL_CONFIG_DIR:-/tmp/mini-swe-agent}
 
 %runscript
     exec python3 /opt/creovum/harness/run_eval.py "$@"
